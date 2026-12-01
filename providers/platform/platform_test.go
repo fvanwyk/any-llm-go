@@ -166,7 +166,7 @@ func TestCompletionStreamDoesNotMutateParams(t *testing.T) {
 	// Drain channels.
 	for range chunks {
 	}
-	<-errs
+	t.Logf("stream ended: %v", <-errs)
 
 	// Verify params were not mutated.
 	require.Equal(t, originalModel, params.Model)

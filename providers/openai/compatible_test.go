@@ -404,7 +404,7 @@ func TestStreamingContextCancellation(t *testing.T) {
 		// Drain channels.
 		for range chunks {
 		}
-		<-errs
+		t.Logf("stream ended: %v", <-errs)
 
 		// Test passes if it doesn't hang.
 	})
@@ -512,7 +512,7 @@ func TestNewCompatibleIgnoresSDKCustomHeadersEnv(t *testing.T) {
 	chunks, errs := provider.CompletionStream(ctx, params)
 	for range chunks {
 	}
-	<-errs
+	t.Logf("stream ended: %v", <-errs)
 
 	mu.Lock()
 	defer mu.Unlock()

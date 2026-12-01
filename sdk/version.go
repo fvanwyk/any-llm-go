@@ -2,4 +2,4 @@
 package sdk
 
 // Version is the library version string.
-const Version = "v0.10.0-reasoning2"
+const Version = "v0.10.1-reasoning1"

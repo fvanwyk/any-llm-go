@@ -273,7 +273,7 @@ func (p *CompatibleProvider) applyExplicitNoneEffort(
 	params providers.CompletionParams,
 ) {
 	if p.compatibleConfig.UseResponsesAPIForReasoningTools &&
-		len(params.Tools) > 0 &&
+		hasDeclaredTools(params) &&
 		params.ReasoningEffort == providers.ReasoningEffortNone {
 		req.ReasoningEffort = shared.ReasoningEffort(providers.ReasoningEffortNone)
 	}
@@ -731,8 +731,8 @@ func convertParams(params providers.CompletionParams) openai.ChatCompletionNewPa
 		}
 	}
 
-	if len(params.Tools) > 0 {
-		req.Tools = convertTools(params.Tools)
+	if declaredTools := flattenTools(params); len(declaredTools) > 0 {
+		req.Tools = convertTools(declaredTools)
 	}
 
 	if params.ToolChoice != nil {
@@ -882,6 +882,13 @@ func convertToolChoice(choice any) openai.ChatCompletionToolChoiceOptionUnionPar
 				},
 			)
 		}
+		// flattenTools already cut the tools list down to the allowed names,
+		// so only the mode is left to send.
+		if v.AllowedTools != nil {
+			return openai.ChatCompletionToolChoiceOptionUnionParam{
+				OfAuto: openai.String(allowedToolsMode(v.AllowedTools)),
+			}
+		}
 	}
 	return openai.ChatCompletionToolChoiceOptionUnionParam{
 		OfAuto: openai.String("auto"),
@@ -977,6 +984,10 @@ func validateCompletionParams(params providers.CompletionParams) error {
 		if _, err := convertMessage(msg); err != nil {
 			return errors.NewInvalidRequestError("", err)
 		}
+	}
+
+	if err := validateToolChoice(params.ToolChoice); err != nil {
+		return errors.NewInvalidRequestError("", err)
 	}
 
 	return nil

@@ -120,3 +120,47 @@ func TestReasoningExtraExcludedFromJSON(t *testing.T) {
 	// The visible content must still round-trip.
 	require.Equal(t, "thinking...", reasoning["content"])
 }
+
+// TestToolTypesOmitUnsetAdditionalFields verifies Message and ToolChoice marshal
+// exactly as before when AdditionalTools and AllowedTools are unset.
+func TestToolTypesOmitUnsetAdditionalFields(t *testing.T) {
+	t.Parallel()
+
+	message, err := json.Marshal(Message{Role: RoleUser, Content: "hi"})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"role":"user","content":"hi"}`, string(message))
+
+	choice, err := json.Marshal(ToolChoice{Type: "function", Function: &ToolChoiceFunction{Name: "a"}})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"type":"function","function":{"name":"a"}}`, string(choice))
+}
+
+// TestToolChoiceAllowedToolsJSON verifies the allowed-tools restriction and a
+// message's additional tools round-trip through JSON.
+func TestToolChoiceAllowedToolsJSON(t *testing.T) {
+	t.Parallel()
+
+	choice := ToolChoice{
+		Type: "allowed_tools",
+		AllowedTools: &ToolChoiceAllowedTools{
+			Mode:  ToolChoiceModeRequired,
+			Tools: []ToolChoiceFunction{{Name: "a"}, {Name: "b"}},
+		},
+	}
+	data, err := json.Marshal(choice)
+	require.NoError(t, err)
+	require.JSONEq(t,
+		`{"type":"allowed_tools","allowed_tools":{"mode":"required","tools":[{"name":"a"},{"name":"b"}]}}`,
+		string(data))
+
+	var decoded ToolChoice
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	require.Equal(t, choice, decoded)
+
+	message := Message{Role: RoleTool, ToolCallID: "c", Content: "x", AdditionalTools: []Tool{{
+		Type: "function", Function: Function{Name: "a"},
+	}}}
+	data, err = json.Marshal(message)
+	require.NoError(t, err)
+	require.Contains(t, string(data), `"additional_tools":[{"type":"function","function":{"name":"a"}}]`)
+}

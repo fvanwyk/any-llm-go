@@ -33,6 +33,14 @@ const (
 	RoleUser      = "user"
 )
 
+// Tool choice modes for ToolChoiceAllowedTools.Mode.
+const (
+	// ToolChoiceModeAuto lets the model answer with text or call an allowed tool.
+	ToolChoiceModeAuto = "auto"
+	// ToolChoiceModeRequired forces the model to call one of the allowed tools.
+	ToolChoiceModeRequired = "required"
+)
+
 // CapabilityProvider is an optional interface for providers to report capabilities.
 type CapabilityProvider interface {
 	Provider
@@ -297,6 +305,18 @@ type JSONSchema struct {
 
 // Message represents a chat message in OpenAI format.
 type Message struct {
+	// AdditionalTools are tools made callable from this point of the
+	// conversation onward, without being added to CompletionParams.Tools. They
+	// let a caller grow the callable set mid-conversation while the request's
+	// tools list and every earlier input item stay byte-identical, so the
+	// provider's prompt-prefix cache keeps hitting.
+	//
+	// The OpenAI Responses route sends them as an additional_tools input item
+	// placed directly after this message's own items. The OpenAI Chat
+	// Completions route has no such item, so it flattens them into the request's
+	// tools (see CompletionParams.Tools). Other providers ignore the field.
+	AdditionalTools []Tool `json:"additional_tools,omitempty"`
+
 	Role       string     `json:"role"`
 	Content    any        `json:"content"`
 	Name       string     `json:"name,omitempty"`
@@ -366,8 +386,29 @@ type ToolCall struct {
 
 // ToolChoice represents a specific tool choice.
 type ToolChoice struct {
+	// AllowedTools restricts the model to a subset of the declared tools
+	// (CompletionParams.Tools plus every Message.AdditionalTools) without
+	// changing the tools list itself, which keeps the provider's prompt-prefix
+	// cache valid when the subset changes between requests. Mutually exclusive
+	// with Function.
+	//
+	// The OpenAI Responses route sends it as an allowed_tools tool choice. The
+	// OpenAI Chat Completions route filters the flattened tools list to the
+	// allowed names and sends the mode as the tool choice. Other providers
+	// ignore the field.
+	AllowedTools *ToolChoiceAllowedTools `json:"allowed_tools,omitempty"`
+
 	Type     string              `json:"type"`
 	Function *ToolChoiceFunction `json:"function,omitempty"`
+}
+
+// ToolChoiceAllowedTools is the subset of declared tools the model may call.
+type ToolChoiceAllowedTools struct {
+	// Mode is ToolChoiceModeAuto or ToolChoiceModeRequired. Empty means auto.
+	Mode string `json:"mode,omitempty"`
+
+	// Tools names the functions the model may call.
+	Tools []ToolChoiceFunction `json:"tools"`
 }
 
 // ToolChoiceFunction specifies which function to call.

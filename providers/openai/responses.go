@@ -22,6 +22,13 @@ const (
 	outputContentTypeText           = "output_text"
 )
 
+// Responses API tool and allowed_tools entry wire values.
+const (
+	allowedToolFieldName = "name"
+	allowedToolFieldType = "type"
+	toolTypeFunction     = "function"
+)
+
 // Responses API stream event types (subset this provider consumes).
 const (
 	streamEventCompleted             = "response.completed"
@@ -57,7 +64,7 @@ const (
 // not serve /v1/responses.
 func (p *CompatibleProvider) shouldUseResponsesAPI(params providers.CompletionParams) bool {
 	return p.compatibleConfig.UseResponsesAPIForReasoningTools &&
-		len(params.Tools) > 0 &&
+		hasDeclaredTools(params) &&
 		params.ReasoningEffort != "" &&
 		params.ReasoningEffort != providers.ReasoningEffortNone
 }
@@ -279,10 +286,12 @@ func convertResponsesParams(params providers.CompletionParams) responses.Respons
 
 // convertResponsesInput converts chat messages to Responses API input items.
 // Assistant tool calls become function_call items and tool-role messages
-// become function_call_output items, preserving conversation order. Image
-// messages re-attached from multimodal tool results are deferred until the
-// run of consecutive tool results ends, so every function_call_output in a
-// parallel-call group precedes them (matching convertMessages).
+// become function_call_output items, preserving conversation order. A
+// message's AdditionalTools become one additional_tools item placed directly
+// after that message's own items. Image messages re-attached from multimodal
+// tool results are deferred until the run of consecutive tool results ends, so
+// every function_call_output in a parallel-call group precedes them (matching
+// convertMessages).
 func convertResponsesInput(messages []providers.Message) responses.ResponseInputParam {
 	items := make(responses.ResponseInputParam, 0, len(messages))
 	var deferredImages responses.ResponseInputParam
@@ -318,13 +327,17 @@ func convertResponsesInput(messages []providers.Message) responses.ResponseInput
 		case providers.RoleTool:
 			if !msg.IsMultiModal() {
 				items = append(items, responsesFunctionCallOutput(msg.ToolCallID, msg.ContentString()))
-				continue
+				break
 			}
 			output, imageMsg := convertResponsesMultiModalToolResult(msg)
 			items = append(items, output)
 			if imageMsg != nil {
 				deferredImages = append(deferredImages, *imageMsg)
 			}
+		}
+		if len(msg.AdditionalTools) > 0 {
+			items = append(items, responses.ResponseInputItemParamOfAdditionalTools(
+				convertResponsesTools(msg.AdditionalTools)))
 		}
 	}
 	return append(items, deferredImages...)
@@ -419,9 +432,31 @@ func convertResponsesToolChoice(choice any) responses.ResponseNewParamsToolChoic
 				OfFunctionTool: &responses.ToolChoiceFunctionParam{Name: v.Function.Name},
 			}
 		}
+		if v.AllowedTools != nil {
+			return responses.ResponseNewParamsToolChoiceUnion{
+				OfAllowedTools: convertResponsesAllowedTools(v.AllowedTools),
+			}
+		}
 	}
 	return responses.ResponseNewParamsToolChoiceUnion{
 		OfToolChoiceMode: param.NewOpt(responses.ToolChoiceOptionsAuto),
+	}
+}
+
+// convertResponsesAllowedTools converts an allowed-tools restriction to the
+// Responses API allowed_tools tool choice, which lists the callable functions
+// by name without touching the request's tools list.
+func convertResponsesAllowedTools(allowed *providers.ToolChoiceAllowedTools) *responses.ToolChoiceAllowedParam {
+	entries := make([]map[string]any, 0, len(allowed.Tools))
+	for _, tool := range allowed.Tools {
+		entries = append(entries, map[string]any{
+			allowedToolFieldType: toolTypeFunction,
+			allowedToolFieldName: tool.Name,
+		})
+	}
+	return &responses.ToolChoiceAllowedParam{
+		Mode:  responses.ToolChoiceAllowedMode(allowedToolsMode(allowed)),
+		Tools: entries,
 	}
 }
 
